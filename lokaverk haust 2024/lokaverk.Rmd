@@ -1,0 +1,480 @@
+---
+title: "STÆ312M lokaverkefni"
+author: "Hálfdan Andri Henrysson (hah130@hi.is)"
+date: "10th November 2024"
+output: rmdformats::readthedown
+---
+```{r setup}
+knitr::opts_chunk$set(echo = TRUE)
+library(ggplot2)
+library(GGally)
+library(dplyr)
+library(MASS)
+```
+
+# Introduction
+
+This is the final assignment for the STÆ312M course; hagnýt línuleg tölfræðilíkön. In this assignment we will compute models to describe and investigate relations in a simulated dataset supplied by the teachers. This dataset represents a hypothetical clinical trial whose purpose is to investigate the relation between adverse effects and certain variables.
+
+In this dataset age, sex(male/female), hand grip strength, three protein levels measured in blood and genotype status for three different genes are recorded.
+
+Age is measured in years, grip strength is measured in kg and protein levels in blood is measured in mg/dL. sex is recorded as 1 for male and 2 for female, and genotypes ar recorded as 0 for no copies of the gene, 1 as having one copy of the gene and 2 as having two copies of the gene. 
+
+Every individual is also assigned an unique ID and what laboratory the sample was analysed at is recorded as L1 or L2, and adverse effects are recorded with 0 for no adverse effects and 1 for adverse effects.
+
+To summarize (taken from assignment description):
+
+**ID:** Unique identification label for the individual.
+
+**Sex:** 1=Male, 2=Female
+
+**Age:** Age in years at measure
+
+**Grip_strength:**Hand grip strength in kg.
+
+**Protein1:** Levels of Protein1 in mg/dL
+
+**Protein2:** Levels of Protein2 in mg/dL
+
+**Protein3:** Levels of Protein3 in mg/dL
+
+**Genvariant1:** Number of copies of genetic variant 1 (0,1 or 2)
+
+**Genvariant2:** Number of copies of genetic variant 2 (0,1 or 2)
+
+**Genvariant3:** Number of copies of genetic variant 3 (0,1 or 2)
+
+**Adverse_event:** 1=Had an adverse event, 0=Did not have any adverse events.
+
+**Laboratory:** L1 and L2. Indication of the laboratory where the blood sample was analysed.
+
+# Part A
+
+We start off Importing and cleaning our data.
+
+## Task 1
+
+First we look for any strangeness in our data that is obviously out of place or does not fit into our data categories.
+
+```{r data import}
+data <- read.table("SimProteinData.txt", sep=";", header = T) #imports data
+summary(data[,-1]) #preliminary summary
+
+# set categorical
+data$Sex <- as.factor(data$Sex)
+data$Laboratory <- as.factor(data$Laboratory)
+```
+
+The summary here ignores the first line, ID, as that is irrelevant to the data. Here we notice something strange. The highest age is 7400, followed by an 4600. These entries will be removed, since humans do not get that old. All the other ages are under 100, and as such a reasonable age for humans to achieve. All the other minimums and maximums look reasonable and the categories have no surprises. Not shown in the code but upon searching the data for nulls and n/a none are found, so our data is complete. It is also safe to assume that 0 is not being used as a placeholder or other large values since 0 has an assigned value in the genetic variance (see data description).
+
+It should also be noted at this point, there is extra data in this dataset. the entries do not line up, with some 9 entries duplicated
+
+```{r removing bad data}
+data <- data%>% na.omit() #removes na values
+data <- data %>% filter(Age <120) #removes ages higher than oldest people (oldesd know was 122)
+data <- data %>% distinct() #gets rid of duplicates
+
+```
+
+Here we remove the unusable data. for good measure we also omit all NA values (none found) and also duplicate lines. Thanks to the ID line we can be certain that any duplicate show up are actual duplicates, since we are using ID's as a primary key to uniquely identify them.
+
+## Task 2
+
+Now we can start working with our data. looking over our summary see that the sex is fairly evenly split, that the median age is 50 years old and some overview of how much protein buildup is found in the blood. protein 3 has a suspiciously high concentration, but at a quick look they do not seem to be errors. in the gene variants we see that a lot of people carry a single copy of gene 2, with a median of 1 and mean of 0.81, compared to the other two genes this is very high. 
+
+# Part B
+
+## Task 3
+
+Now lets actually look for relationships in our data. We want to visualize the relationship between Grip strength, sex and age.
+
+```{r relationships in data}
+ggpairs(data, columns = c("Grip_strength", "Age", "Sex"), aes(colour= data$Sex)) #visualizes given variables 
+```
+
+Looking over this figure, we see that there is a noticeable difference in grip strength both between genders and depending on age. Men appear to overall stronger but both groups and the overall group have a noticeable trend of grip strength decreasing with age. there is no obvious higher level linearity, no curves so this can likely be estimated with a simple linear model.
+
+## task 4
+
+Let's look at two models: a same slope, different intercept model and a different slope different intercept model for grip strength, with sex and age as explanatory variables.
+
+```{r model generation type 2 and 3}
+model_grip3 <- lm(data = data, Grip_strength~Age*Sex) #model type 3, different slope and intercept
+model_grip2 <- lm(data = data, Grip_strength~Age+Sex) #model type 2, different intercept
+
+#look at the results
+summary(model_grip3)
+summary(model_grip2)
+```
+
+With this we can now write out the equations based on gender, starting with the different slope and different intercept
+
+$$
+Male: y =  `r model_grip3$coefficients[2]` * x  + `r model_grip3$coefficients[1]` + \epsilon
+$$
+$$
+Female: y = (`r model_grip3$coefficients[2]` + `r model_grip3$coefficients[4]`) * x + (`r model_grip3$coefficients[1]` `r model_grip3$coefficients[3]`) = \epsilon
+$$
+
+Next we have the different intercept, same slope equations:
+
+$$
+Male: y= `r model_grip3$coefficients[2]` * x + `r model_grip3$coefficients[1]` +\epsilon
+$$
+$$
+Female: y= `r model_grip3$coefficients[2]`*x + `r model_grip3$coefficients[1]` `r model_grip3$coefficients[3]` +\epsilon
+$$
+To visualize, we make a scatter plot with the two models:
+
+```{r scatter plots}
+#scatter plot for model type 3
+ggplot(data, aes(y=Grip_strength, x=Age, colour=Sex)) +
+  geom_point() + 
+  geom_smooth(method = "lm", se=FALSE) + 
+  ggtitle("model with different intercept and slope")+
+  xlab("Age")+ylab("Grip strength (kg)")+
+  theme_bw()
+
+#scatter plot for model type 2
+ggplot(data, aes(y=Grip_strength, x=Age, colour=Sex))+
+  geom_point()+
+  geom_line(aes(y=fitted.values(model_grip2))) +
+  ggtitle("model with different intercept")+
+  xlab("Age")+ylab("Grip strength (kg)")+
+  theme_bw()
+```
+
+## Task 5
+
+The coefficients of determination for our models are the following:
+
+Model1: 0.3832 (adjusted: 0.3819)
+
+Model2 0.3831 (adjusted: 0.3922)
+
+there is not a big difference in the two models, but of the two it is better to use the second model, as that accounts for slightly more variance whne the R=squared value is adjusted. Otherwise, the two models have almost exactly the same fit. So to conclude, the second model, the one with different intercepts but same slope is slightly better at predicting grip strength.
+
+## Task 6
+
+Let's compare the two models using an F-test as well.
+
+```{r F-test}
+anova(model_grip3, model_grip2) #does an F-test
+```
+
+This gives us a p=value of 0.644, meaning that there is no significant difference between the models. With that result we choose to continue using the second model. It has less terms, making for a simpler model, more degrees of freedom and a slightly better fit.
+
+## Task 7
+
+Let's now check the model fit. To do so we want to loo at residuals vs. fitted values, residuals vs. age, a index plot of jackknife values and a Q-Q residuals plot.
+
+```{r jackknife generation}
+jackknife <- studres(model_grip2)
+length_jk <- 1:length(jackknife)
+```
+
+```{r plot model fits}
+par(mfrow=c(2,1))
+plot(model_grip2, which = 1:2) # plots residual vs fitted and q-q
+
+#plots residual vs age
+ggplot(data, aes(x=Age,y=model_grip2$residuals))+
+  geom_point()+
+  geom_hline(yintercept = 0)+
+  ggtitle("Residuals vs Age")+
+  theme_bw()
+
+  #plots jackknife with threshold
+ggplot(data,aes(x=length_jk, y=jackknife))+
+  geom_point()+
+  geom_hline(yintercept = c(-3, 3),
+             color = "red", linetype = "dashed") +
+  geom_hline(yintercept = 0) +
+  ylab("Index")+ ggtitle("Jackknife plot with critical threshold 3")+
+  theme_bw()
+
+```
+
+Looking these over, we see that there are some outliers in the jackknife residuals. In residuals vs. age we see that our data points are clustered but that is to be expected. their variance seems consistent regardless of age indicating that the model fits. In the residuals vs fitted we see the male and female group. this one shows that a linear fit is good, as the clusters are spread around 0 with no trend, although it is good to split the data by sex. the Q-Q plot again shows that the model has a good fit, but starts getting inaccurate at higher numbers, indicating we could get a slightly better fit, despite being fairly linear.
+
+# Part C
+
+Here we are interested in looking at how genes affect protein levels. For this we use the three gene variants and protein1 values from the data.
+
+## Task 8
+
+### Task 8 foo
+
+Let's start with a quick visualization to see what we have.
+
+```{r model generation}
+prelim_model <- lm(data=data, Protein1~Genvariant1*Genvariant2*Genvariant3)
+```
+
+Since biology is messy, and often times multiple genes can affect the same protein we'll test out an interaction model for some preliminary stuff. Now lets see the fit and how the model needs to be adjusted.
+
+```{r model fit}
+par(mfrow=c(2,2))
+plot(prelim_model, which=c(1:3))
+boxcox(prelim_model)
+```
+
+With this we see that the model doesn't need to be transformed thanks to the boxcox. Our boxcox value is close to 1. Our fitted values also appear to not have a trend. The q-q plot also indicates a decent fit. It seems there isn't anything we need to adjust in our data. let's move on to the results of the preliminary model.
+
+```{r summary of results}
+summary(prelim_model)
+```
+
+Because genes are messy and often interact in conjunction with one another, we are going to actually test 7 hypotheses, all with the null hypothesis "this has no statistical significance on the levels of protein 1 in blood :
+
+1. gene 1 affects protein levels
+
+2. gene 2 affects protein levels
+
+3. gene 3 affects protein levels
+
+4. gene 1 and 2 affect protein levels
+
+5. gene 1 and 3 affect protein levels
+
+6. gene 2 and 3 affect protein levels
+
+7. gene 1, 2 and 3 affect protein levels
+
+since we are testing so many hypotheses, we increase the risk of a false positive. to adjust for that we use bonferonni correction. Bonferroni correction would give us a new p-value threshold of 0.05/7 or `r 0.05/7`. looking at the results in the summary, we see that we reject the null hypothesis once, even with the bonferroni threshold. That is for Gene variant 2, so our models tells us that gene 2 likely affects protein 1, we can also infer that it is not influenced by gene 1 or 2. while gene 1 did almost meet the 0.05 threshold, its too high for the adjusted threshold and so we do not reject the null hypothesis there. 
+
+In conclusion, gene 2 likely affects the levels of protein 1 in blood.
+
+# Part D
+
+Here we want to investigate differences between the two laboratories. There is a possibility that some details of the analysis were conducted in a different manner between the two.
+
+## Task 9
+
+Let us start by splitting the data set by laboratory.
+
+```{r split data}
+temp <-split(data, data$Laboratory) #split data based on laboratory
+L1 <-temp$L1
+L2 <-temp$L2
+```
+
+Now lets look at the proteins visually for any differences.
+
+```{r lab differences}
+ggpairs(L1, columns = c("Protein1", "Protein2", "Protein3")) #data from lab 1
+ggpairs(L2, columns = c("Protein1", "Protein2", "Protein3")) #data from lab 2
+
+```
+
+Looking at this, there is immediately an issue. The value for protein 2 have a difference of around 10 between the two labs. There also seems to be a skew in protein 3 to slightly higher value. Let's make sure though. To do so we use a wilcoxon signed ranked test. We use wilcoxon instead of t-test since we cant be sure that the data has a normal distribution, and better safe than sorry. 
+
+```{r wilcoxon tests}
+#wilcox test performed to get p-values of differences,
+wil1<-wilcox.test(L1$Protein1, L2$Protein1)
+wil2<-wilcox.test(L1$Protein2, L2$Protein2)
+wil3<-wilcox.test(L1$Protein3, L2$Protein3)
+```
+
+Now with this we get the following values for the proteins:
+
+Protein 1, the labs have a p-value of `r wil1$p.value` 
+
+Protein 2, the labs have a p-value of `r wil2$p.value` 
+
+Protein 3, the labs have a p-value of `r wil3$p.value` 
+
+From these values it is clear that there is indeed a statistically significant difference between the methods used in laboratory one and two, notably in how they handle protein 2 and 3.
+
+## Task 10
+
+Here we are going to investigate the relationship between protein 3, age and sex using the following linear regression models:
+
+$$
+Model 1: Y_i = \beta_0 +\beta_1 * age_i + \beta_2 * sex_i + \epsilon_i \\
+Model 2: Y_i = \beta_0 +\beta_1 * age_i + \beta_2 * age_i^{2} + \beta_2* sex_i + \epsilon_i \\
+$$
+```{r teacher specifications}
+#model making
+Age2 <- data$Age
+Age2 <- Age2^2
+model1 <- lm(data=data, Protein3~Age+Sex)
+model2 <- lm(data=data, Protein3~Age+Age2+Sex)
+```
+
+Now lets visualize this by comparing the residuals to age for both models.
+
+```{r residuals vs age}
+#generate scatter plot 1
+ggplot(data, aes(x=Age, y=model1$residuals)) +
+  geom_point() +
+  ggtitle("model 1 residuals against age") +
+  geom_hline(yintercept = 0) +
+  theme_bw()
+
+#generate scatter plot 2
+ggplot(data, aes(x=Age, y=model2$residuals)) +
+  geom_point() +
+  ggtitle("model 2 residuals against age") +
+  geom_hline(yintercept = 0) +
+  theme_bw()
+```
+
+From these two graphs we can infer that model 1 is nonlinear, showing a parabola form. Model 2, however, is linear. Based on this, we will use model 2, as that has a linear fit, seemingly random around 0.
+
+## Task 11
+
+Here we are going to look at model 2 and how the two laboratories may be affecting it using a box-plot.
+
+```{r boxplot}
+# generate boxplot based on laboratory
+ggplot(model2, aes(x=data$Laboratory, y=model2$residuals, fill = data$Laboratory))+
+  labs(fill = "Laboratory")+
+  geom_boxplot() +
+  ggtitle("Boxplot comparing residuals by Laboratory")+
+  xlab("Laboratory")+ylab("Model 2 Residuals") 
+```
+
+From this we see that Laboratory is likely influencing the results. This does track with the results from Task 9, where we see there is a significant deviation in protein 3 levels between the labs. Now, should the Laboratories be added as a predictor value? I am of the opinion that it should. The two labs do not have the same equipment or the same exact process. This always introduces uncertainty and thanks to the wilcoxon tests in Task 9 we know that knowing which lab the data is has a statistically significant impact on the results, also visualized in the box-plot above.
+
+## Task 12
+
+A claim has been made. Protein 3 influences protein 1. let's test that.
+
+```{r preliminary model}
+bogus_model <-lm(data = data, Protein1~Protein3) #test model to see if claim has grounds
+summary(bogus_model)
+```
+
+So a linear regression shows correlation. let's visualize this and see if there is a trend. Let's also account for laboratories, seeing as they have an effect on protein values.
+
+```{r visualising lab differences}
+ggpairs(data=data, columns = c("Protein1","Protein3"),aes(colour= data$Laboratory)) #visually check if labs are influencing
+```
+
+Here we can see that protein 1 and protein 3 follow a similar trend regardless of laboratory, so that is likely not influencing these results.
+
+
+A quick check shows that levels of Protein 3 has an affect on Protein 1 levels, but we want to be certain. Perhaps other biological markers influence this. let's test out a new model with age and sex included.
+
+```{r biomarker test on protein 1}
+bogus_model<-lm(data=data,Protein1~Protein3+Age+Sex) # checking if protein 1 is influenced by biomarkers
+summary(bogus_model)
+```
+
+Here we see that it's not protein 3 that has a statistically significant effect, but age. Perhaps the proteins show correlation because a third variable is affecting them both, in this case age. lets do the same model again but this time we will switch proteins 1 and 3.
+
+```{r biomarker test on protein 3}
+bogus_model<-lm(data=data,Protein3~Protein1+Age+Sex) #checking if protein 3 is influenced by biomarkers
+summary(bogus_model)
+```
+
+Here we see that both age and sex have an effect on protein 3, but not protein 1.
+
+This is enough to debunk the claim presented. Protein 3 does not affect Protein 1. They are correlated but there is no evidence of causation. Both proteins however, seem to be affected by age.
+
+# Part E
+
+Here we are going to make a model to predict the chance of adverse effects. To control for the differences due to laboratories, we are only going to use data from laboratory 1, as that is a larger data set.
+
+## Task 13
+
+To start of, we split the data into training data test data. 75% of our data will be used to train the model.
+
+```{r training and test data generation}
+smp_size <-floor(0.75*nrow(L1))
+set.seed(243)
+train_ind<-sample(seq_len(nrow(L1)), size = smp_size) #generate random index values to use
+
+#splitting data
+train_L1 <-L1[train_ind,]
+test_L1 <-L1[-train_ind,]
+
+```
+
+##Task 14
+
+Here we are going to make a binomial logistics regression model, using every variable applicable in the model.
+
+```{r glm model}
+regression_model<-glm(data=train_L1, Adverse_event~Sex+Age+Grip_strength+Genvariant1+Genvariant2+Genvariant3+Protein1+Protein2+Protein3, family = "binomial")
+summary(regression_model)
+```
+
+## Task 15
+
+Lets reduce the model. To do so we use steap AIC to remove variables, using AIC values to find the best model.
+
+```{r stapAIC optimisation}
+foo<-stepAIC(regression_model, direction="both") #stepAIC for finding best model
+print(foo)
+```
+
+With stepAIC we have reduced the model to sex, age, gene variants 2 and 3 and proteins 2 and 3, with the following equation on logit form:
+
+$$
+log(y)=`r foo$coefficients[1]` + `r foo$coefficients[2]` * sex +`r foo$coefficients[3]` * Age + `r foo$coefficients[4]` *  \\
+Genvariant2 `r foo$coefficients[5]` * Genvariant3 +`r foo$coefficients[6]` * Protein2 +`r foo$coefficients[7]` * \\
+Protein3 + \epsilon
+$$
+
+## Task 16 
+
+```{r odds ratio and confidence intervals}
+odds_ratios<-exp(coef(foo)) #calculating odds ratios to show in text
+confidence<-exp(confint(foo)) #calculating confidence intervals
+```
+
+From the estimated coefficients we can glean some things. Sex is a risk factor, wit an odds ratio of `r odds_ratios[2]` and a confidence interval of `r confidence[2,1]` to `r confidence[2,2]`, women are more likely to have an adverse effect, along with older people, who have an odds ratio of `r odds_ratios[3]` and a confidence interval of `r confidence[3,1]` to `r confidence[3,2]`. Those that have one or more copy of gene 2 have an increased risk, with an odds ratio of `r odds_ratios[4]` and a confidence interval of `r confidence[4,1]` to `r confidence[4,2]`, along with protein 2 levels and their odds ratio of `r odds_ratios[6]` and a confidence interval of `r confidence[6,1]` to `r confidence[6,2]`. having one or more copy of gene 3 decreases the likelihood of an adverse effect, along with protein 3 levels in blood with ratios of `r odds_ratios[5]` and `r odds_ratios[7]`, and confidence intervals of `r confidence[5,1]` to `r confidence[5,2]` and `r confidence[7,1]` to `r confidence[7,2]` respectively. However, due to  the confidence interval for gene variant 3 containing 1, it appears that it does not have a statistically significant effect at a 95% confidence level.
+
+## Task 17
+
+Let us calculate the test error to see how well our model performs.
+
+```{r test error}
+#A
+test_L1$probability<-predict(foo,newdata = test_L1, type="response") #generates probability using model
+
+#B
+for (i in 1:nrow(test_L1)){ #rounding
+  if (test_L1$probability[i] > 0.5){
+    test_L1$prediction[i]<-1
+  } else{
+      test_L1$prediction[i]<-0
+  }
+}
+
+#C
+test_error<- mean(test_L1$Adverse_event!=test_L1$prediction) #calculate average of wrong predictions
+```
+
+Having calculated the test error, we can say that `r test_error` of people are wrongly classified.
+
+## Task 18
+
+Reusing our code from Task 17, let us also calculate the training error.
+
+```{r train error}
+#A
+train_L1$probability<-predict(foo,newdata = train_L1, type="response") #generates probability using model
+
+#B
+for (i in 1:nrow(train_L1)){ #rounding
+  if (train_L1$probability[i] > 0.5){
+    train_L1$prediction[i]<-1
+  } else{
+      train_L1$prediction[i]<-0
+  }
+}
+
+#C
+train_error<- mean(train_L1$Adverse_event!=train_L1$prediction) #calculate average of wrong predictions
+```
+
+The calculated training error is `r train_error`
+
+## Task 19
+
+Summarizing the results from Tasks 17 and 18, we have a test error of `r test_error` and a training error of `r train_error`. Our models can never perfectly predict the results, we only ever get approximations. for our models, we normally expect the training error to be lower than  the test error. It is the data the model was built on and as such should be able to predict them accurately. But just because a model can predict the variables it already knows and was based upon is no good. we need it to predict accurately on new data as well. luckily for our model, the test error is not that much higher than the training error. This means that our model is not overfitting to the training data and can predict new data just as well as it does old data. To conclude, this model can be used to predict the chance of adverse effect. personally I would not use it, as a false positive or negative ratio of ~0.17 is way too high for a real setting. unless this is some rare effect with little data a better predictor model can likely be made.
+
+
